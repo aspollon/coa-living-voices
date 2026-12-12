@@ -12,6 +12,12 @@ generation and DLSS). Mado's shaders, `FSR/` and `DLSS/` come from his package, 
 `DBFilesClient/*.cdbc` (Living Azeroth's wind, climate, grass and snow tables), both from Esteria's client; the release
 carries them in `CoA64/` and AFK Realm puts them in the game folder beside the exe.
 
+`RetailPrefetch.txt` lists the Hearth & Home retail housing models (one `retail/<fileDataID>.m2|.wmo` per line).
+`AFK64.exe` reads it on the first start (and after the list changes), downloads the models, their skins, animations,
+textures and WMO groups into `Data\Retail\Cache` in the background, and writes `Data\Retail\RetailPrefetch.done`.
+`Data/Retail/RetailRaces.csv` carries the full target-race → retail-race map; older CoA Custom packages shipped only
+four rows. AFK Realm copies both files into the game folder.
+
 `Visuals.txt`:
 
 ```

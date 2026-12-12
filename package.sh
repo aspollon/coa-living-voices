@@ -10,7 +10,9 @@ plugin/build.sh
 rm -rf dist/stage && mkdir -p dist/stage/Plugins dist/stage/Interface/AddOns
 cp plugin/build/LivingVoices64.dll dist/stage/Plugins/
 cp -r addons/CompanionVoice dist/stage/Interface/AddOns/
-mkdir -p dist/stage/CoA64 && cp exe/CoA64.exe exe/XvidDecoder.dll exe/Lumenveil64.dll exe/Visuals.txt exe/COA-CUSTOM-VERSION.txt dist/stage/CoA64/
+mkdir -p dist/stage/CoA64 && cp exe/CoA64.exe exe/XvidDecoder.dll exe/Lumenveil64.dll exe/Visuals.txt exe/COA-CUSTOM-VERSION.txt exe/RetailPrefetch.txt dist/stage/CoA64/
+# Housing prefetch list and the full retail race map: AFK Realm copies both into the game folder.
+mkdir -p dist/stage/CoA64/Data/Retail && cp exe/Data/Retail/RetailRaces.csv dist/stage/CoA64/Data/Retail/
 (cd dist/stage/CoA64 && unzip -q ../../../exe/VulkanShaders.zip)
 (cd dist/stage/CoA64 && unzip -q ../../../exe/GraphicsData.zip)
 cp LICENSE README.md dist/stage/
