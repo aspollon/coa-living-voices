@@ -15,8 +15,8 @@ carries them in `CoA64/` and AFK Realm puts them in the game folder beside the e
 `RetailPrefetch.txt` lists the Hearth & Home retail housing models (one `retail/<fileDataID>.m2|.wmo` per line).
 `AFK64.exe` reads it on the first start (and after the list changes), downloads the models, their skins, animations,
 textures and WMO groups into `Data\Retail\Cache` in the background, and writes `Data\Retail\RetailPrefetch.done`.
-`Data/Retail/RetailRaces.csv` carries the full target-race → retail-race map; older CoA Custom packages shipped only
-four rows. AFK Realm copies both files into the game folder.
+`Data/Retail/RetailRaces.csv` carries the CoA Custom client's target-race → retail-race map (four races). AFK Realm
+copies both files into the game folder; a server with more retail-model races can replace that CSV.
 
 `Visuals.txt`:
 
