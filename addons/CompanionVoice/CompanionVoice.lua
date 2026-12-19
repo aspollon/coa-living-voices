@@ -165,8 +165,14 @@ local function senderInfo(name, guid)
   end
 end
 
--- an NPC: its sex from a unit naming it, else from its name (it then always sounds the same); its race is unknown
+-- an NPC the realm named (mod-personal-journey's free talk): its people and sex, sent just before it speaks
+local npcLooks = {}
+
+-- an NPC: as the realm named it, else its sex from a unit naming it, else from its name (it then always sounds the
+-- same); its race is unknown unless the realm said it
 local function npcInfo(name)
+  local look = npcLooks[name]
+  if look then return raceVoice(look.race), look.sex end
   local unit = unitNamed(name)
   if unit then
     local sex = UnitSex(unit)
@@ -349,6 +355,12 @@ f:SetScript("OnEvent", function(self, event, a1, a2, a3, a4, ...)
       if name ~= UnitName("player") then return end
       local r = realmDB(); r.labels = true
       for b in bots:gmatch("[^,]+") do r.bots[b] = true end
+      return
+    end
+    local npcName, npcRace, npcSex = a2:match("^npc\t([^\t]+)\t(%a+)\t(%d)$")
+    if npcName then                                       -- the realm, to me: the people and sex of an NPC about to speak
+      if name ~= UnitName("player") then return end
+      npcLooks[npcName] = { race = npcRace, sex = tonumber(npcSex) }
       return
     end
     local delivery, hash = a2:match("^(%a+)\t(%d+)$")
