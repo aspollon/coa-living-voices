@@ -177,13 +177,26 @@ local npcLooks = {}
 
 -- an NPC: as the realm named it, else its sex from a unit naming it, else from its name (it then always sounds the
 -- same); its race is unknown unless the realm said it
+-- NPCs the player has seen up close (target, mouseover, talk window): people and sex by name, kept between sessions,
+-- for a line whose speaker the client cannot name by GUID (older CoA64 sends none with NPC say and yell)
+local function seenNpc(unit)
+  if not (db and AFKUnitInfo and UnitExists(unit)) or UnitIsPlayer(unit) then return end
+  local name, guid = UnitName(unit), UnitGUID(unit)
+  if not name or not guid then return end
+  local sex, race = AFKUnitInfo(guid)
+  if (sex == 2 or sex == 3) and race then db.npcSeen[name] = race .. ":" .. sex end
+end
+
 local function npcInfo(name, guid)
   local look = npcLooks[name]
   if look then return raceVoice(look.race), look.sex end
+  local seen = db.npcSeen[name]
+  local seenRace, seenSex = seen and seen:match("^(.-):(%d)$")
   if AFKUnitInfo and guid and guid ~= "" then                  -- CoA64: the client still knows the speaker by its GUID
     local sex, race = AFKUnitInfo(guid)
-    if sex == 2 or sex == 3 then return raceVoice(race), sex end
+    if sex == 2 or sex == 3 then return raceVoice(race or seenRace), sex end
   end
+  if seenRace then return raceVoice(seenRace), tonumber(seenSex) end
   local unit = unitNamed(name)
   if unit then
     local sex = UnitSex(unit)
@@ -393,7 +406,8 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
 for _, e in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL",
                      "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_ADDON",
-                     "FRIENDLIST_UPDATE", "GUILD_ROSTER_UPDATE" }) do f:RegisterEvent(e) end
+                     "FRIENDLIST_UPDATE", "GUILD_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
+                     "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE" }) do f:RegisterEvent(e) end
 f:SetScript("OnEvent", function(self, event, a1, a2, a3, a4, ...)
   if event == "PLAYER_LOGIN" then
     CompanionVoiceDB = CompanionVoiceDB or {}
@@ -406,6 +420,7 @@ f:SetScript("OnEvent", function(self, event, a1, a2, a3, a4, ...)
     db.realms = db.realms or {}
     db.voices = db.voices or {}
     db.raceVoices = db.raceVoices or {}
+    db.npcSeen = db.npcSeen or {}
     if CompanionVoiceRaces then CompanionVoiceRaces.applyAFK(db) end
     if not db.skip then db.skip = {}; for i, e in ipairs(DEFAULT_SKIP) do db.skip[i] = e end end
     readFriends()
@@ -418,6 +433,12 @@ f:SetScript("OnEvent", function(self, event, a1, a2, a3, a4, ...)
     engine.SetVolume(db.volume)
     if engine.SpokenVoices then spokenModels = engine.SpokenVoices() or {} end
     self:SetScript("OnUpdate", onUpdate)
+  elseif event == "PLAYER_TARGET_CHANGED" then
+    seenNpc("target")
+  elseif event == "UPDATE_MOUSEOVER_UNIT" then
+    seenNpc("mouseover")
+  elseif event == "GOSSIP_SHOW" or event:match("^QUEST_") then
+    seenNpc("npc")
   elseif event == "FRIENDLIST_UPDATE" then
     readFriends()
   elseif event == "GUILD_ROSTER_UPDATE" then
