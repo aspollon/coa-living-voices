@@ -238,6 +238,29 @@ static void CvStopCurrent(unsigned fadeMs)
     g_cvCur = -1;                                                         // reaped once the fade has finished
 }
 
+// a fresh slot for a new line (the current one is cut); -1 and *err when it cannot be set up
+static int CvOpenSlot(const char **err)
+{
+    CvReap();
+    CvStopCurrent(80);
+    int slot = -1;
+    for (int i = 0; i < CV_SLOTS; i++) if (!g_cv[i].used) { slot = i; break; }
+    if (slot < 0) { for (int i = 0; i < CV_SLOTS; i++) if (g_cv[i].used) CvFree(i); slot = 0; }
+    CvStream *s = &g_cv[slot].s;
+    memset(s, 0, sizeof *s);
+    ma_data_source_config dc = ma_data_source_config_init();
+    dc.vtable = &g_cvVtable;
+    if (ma_data_source_init(&dc, s) != MA_SUCCESS) { *err = "cannot set up the voice stream"; return -1; }
+    s->id = g_cvNextId++;
+    if (ma_sound_init_from_data_source(&g_engine, s, MA_SOUND_FLAG_NO_SPATIALIZATION, NULL, &g_cv[slot].snd) != MA_SUCCESS) {
+        ma_data_source_uninit(s); *err = "cannot play the voice stream"; return -1;
+    }
+    EnterCriticalSection(&g_cvLock);
+    g_cv[slot].used = true;                                               // the reader may append from now on
+    LeaveCriticalSection(&g_cvLock);
+    return slot;
+}
+
 // ---------------------------------------------------------------- Lua functions
 static int __cdecl CV_Speak(lua_State *L)
 {
@@ -254,23 +277,10 @@ static int __cdecl CV_Speak(lua_State *L)
             lua_pushnil(L); lua_pushstring(L, g_cvWhy); return 2;
         }
     }
-    CvReap();
-    CvStopCurrent(80);
-    int slot = -1;
-    for (int i = 0; i < CV_SLOTS; i++) if (!g_cv[i].used) { slot = i; break; }
-    if (slot < 0) { for (int i = 0; i < CV_SLOTS; i++) if (g_cv[i].used) CvFree(i); slot = 0; }
+    const char *err = NULL;
+    int slot = CvOpenSlot(&err);
+    if (slot < 0) { lua_pushnil(L); lua_pushstring(L, err); return 2; }
     CvStream *s = &g_cv[slot].s;
-    memset(s, 0, sizeof *s);
-    ma_data_source_config dc = ma_data_source_config_init();
-    dc.vtable = &g_cvVtable;
-    if (ma_data_source_init(&dc, s) != MA_SUCCESS) { lua_pushnil(L); lua_pushstring(L, "cannot set up the voice stream"); return 2; }
-    s->id = g_cvNextId++;
-    if (ma_sound_init_from_data_source(&g_engine, s, MA_SOUND_FLAG_NO_SPATIALIZATION, NULL, &g_cv[slot].snd) != MA_SUCCESS) {
-        ma_data_source_uninit(s); lua_pushnil(L); lua_pushstring(L, "cannot play the voice stream"); return 2;
-    }
-    EnterCriticalSection(&g_cvLock);
-    g_cv[slot].used = true;                                               // the reader may append from now on
-    LeaveCriticalSection(&g_cvLock);
     float vol = g_cvVolume;
     if (lua_gettop(L) >= 3 && lua_type(L, 3) == LUA_TNUMBER) vol *= (float)luaL_checknumber(L, 3);
     ma_sound_set_volume(&g_cv[slot].snd, vol);
@@ -333,17 +343,21 @@ static int __cdecl CV_Status(lua_State *L)
     return 1;
 }
 
+#include "sp_module.h"
+
 // called from LivingVoices_OpenLib every time the client builds its Lua state (login and every /reload)
 static void CompanionVoice_OpenLib(lua_State *L)
 {
     if (!g_cvLockInit) { InitializeCriticalSection(&g_cvLock); g_cvLockInit = true; }
-    lua_createtable(L, 0, 6);
+    lua_createtable(L, 0, 8);
     lua_pushcclosure(L, CV_Speak, 0);      lua_setfield(L, -2, "Speak");
     lua_pushcclosure(L, CV_Stop, 0);       lua_setfield(L, -2, "Stop");
     lua_pushcclosure(L, CV_IsSpeaking, 0); lua_setfield(L, -2, "IsSpeaking");
     lua_pushcclosure(L, CV_SetVolume, 0);  lua_setfield(L, -2, "SetVolume");
     lua_pushcclosure(L, CV_Status, 0);     lua_setfield(L, -2, "Status");
-    lua_pushstring(L, "0.1");              lua_setfield(L, -2, "Version");
+    lua_pushcclosure(L, SP_Speak, 0);      lua_setfield(L, -2, "SpeakSP");
+    lua_pushcclosure(L, SP_Voices, 0);     lua_setfield(L, -2, "SpokenVoices");
+    lua_pushstring(L, "0.2");              lua_setfield(L, -2, "Version");
     lua_setfield(L, LUA_GLOBALSINDEX, "CompanionVoiceEngine");
     if (g_engineOk) CvStopCurrent(0);                                     // a /reload cuts any line still speaking
 }

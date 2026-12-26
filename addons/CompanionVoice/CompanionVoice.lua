@@ -1,5 +1,6 @@
 -- Companion Voice: party, whisper, say and yell spoken aloud, each speaker in a voice that fits their race and sex.
--- CoA64 fork: say/yell (players and NPCs), CoA Custom races (RaceVoices.lua) and AFK Realm defaults (AFKDefaults.lua).
+-- CoA64 fork: say/yell (players and NPCs), CoA Custom races (RaceVoices.lua), AFK Realm defaults (AFKDefaults.lua) and
+-- sahnetee's Spoken Players voices when the player installed them (the plugin's SpeakSP).
 -- The speech runs on this machine (the LivingVoices64 plugin's CompanionVoiceEngine and its helper process). Channels
 -- are never spoken. Every line is cloned from the speaker's neutral reference; the text's own punctuation
 -- moves the voice (the excited delivery references drifted too far, 2026-11-05). On a realm with the server add-on
@@ -28,7 +29,7 @@ local DEFAULT_SKIP = { "^Quest Incompleted", "^Quest Available", "^Quest Failed"
 local DEFAULTS = { on = true, volume = 1, speed = 1.0, party = true, whisper = true, say = true, yell = true,
                    npcSay = true, npcYell = true, fromGroup = true,
                    fromFriends = true, fromGuild = true, fromOthers = true, companionsOnly = false,
-                   quietInCombat = false, maxChars = 300, maxWait = 30 }
+                   quietInCombat = false, maxChars = 300, maxWait = 30, spoken = true }
 
 local CV = {}            -- shared with Options.lua
 CompanionVoice = CV
@@ -37,6 +38,7 @@ local queue, labels = {}, {}
 local warned = {}
 local friends, guild = {}, {}
 local engine = CompanionVoiceEngine   -- nil without LivingVoices.dll 0.5+
+local spokenModels = {}                -- the Spoken Players voicepack's installed models (plugin 0.2+)
 
 local function say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff88ccffCompanion Voice|r: " .. msg) end
 local function warnOnce(key, msg) if not warned[key] then warned[key] = true; say(msg) end end
@@ -82,7 +84,8 @@ end
 local function speakable(text, take)
   local P = CompanionVoicePronounce
   if not P then return text end
-  local race = take and take:match("^r%d_(%a+)_%a_%a$")
+  local race = take and (take:match("^r%d_(%a+)_%a_%a$") or take:match("^sp:(%a+)_"))
+  if race == "zandalari" then race = "troll" elseif race == "darkiron" or race == "earthen" then race = "dwarf" end
   text = text:gsub("\226\128\153", "'")                          -- a typographic apostrophe, as the guide keys are plain
   text = text:gsub("[%a][%w']*", function(w)
     local r = P.words[w]
@@ -139,8 +142,12 @@ local function allowedSender(name)
 end
 
 -- race and sex: a party member's unit, or the whisper's sender GUID (the client knows it once it has seen them)
+local function spokenOn() return db and db.spoken and next(spokenModels) ~= nil end
+CV.spokenOn = spokenOn
+
 local function raceVoice(race)
   if not race then return nil end
+  if spokenOn() then return race end                      -- the people as the client names it: voiceFor maps it
   return RACES[race] or (CompanionVoiceRaces and CompanionVoiceRaces.lookup(race, db and db.raceVoices))
 end
 CV.raceVoice = raceVoice
@@ -194,8 +201,66 @@ end
 -- a speaker's voice: the player's choice for them if any (Options: "Voices"); else a take of their race and sex and
 -- one of its variants, both from their name, so they always sound the same (an unknown race speaks as a human of that
 -- sex; an unknown sex is not spoken)
+-- Spoken Players: the model of the speaker's people and sex (or its nearest kin), a named character's own speaker,
+-- else an everyday speaker and a pitch step of -1/0/+1 from their name, so each NPC keeps one voice everywhere.
+-- The take is "sp:<model>:<pitch>", the variant the speaker.
+local function nameWords(name)
+  local w = {}
+  for word in name:lower():gmatch("%S+") do w[#w + 1] = word:gsub("[^%a]", "") end
+  return w
+end
+local function namedIn(list, words)
+  for i = 1, #words do
+    local one, two = words[i], words[i] .. (words[i + 1] or "")
+    for key, id in pairs(list) do
+      if #key >= 4 and (key == one or key == two) then return id end
+    end
+  end
+end
+local function spokenVoice(name, race, sex)
+  local S, R = CompanionVoiceSpoken, CompanionVoiceRaces
+  if not S or not R then return nil end
+  local words = nameWords(name)
+  if spokenModels.leaders and S.leaders then
+    local id = namedIn(S.leaders.n, words)
+    if id then return "sp:leaders:0", id end
+  end
+  local base, pitch, sub = R.spoken(race)
+  if name:lower():find("murloc", 1, true) or name:lower():find("mrgl", 1, true) then base, pitch, sub = "murloc", 0, nil end
+  if sex ~= 2 and sex ~= 3 then return nil end
+  base, pitch = base or "human", pitch or 0
+  local function modelOf(b) return b == "murloc" and "murloc" or (b .. (sex == 3 and "_female" or "_male")) end
+  local model, tries = modelOf(base), 0
+  while not (spokenModels[model] and S[model]) and tries < 4 do
+    base = R.SPOKEN_KIN[base] or "human"; model = modelOf(base); tries = tries + 1
+  end
+  local info = S[model]
+  if not (spokenModels[model] and info) then return nil end
+  local id = namedIn(info.n, words)
+  if id then return ("sp:%s:%d"):format(model, pitch), id end
+  local h = fnv(name:lower())
+  local shift = pitch + (math.floor(h / 7) % 3) - 1
+  local role = namedIn(info.r or {}, words)                 -- "Ironforge Guard": the model's guard voice
+  if role then return ("sp:%s:%d"):format(model, shift), role end
+  local pool = (sub and info.s[sub]) or info.g
+  if pool == info.g and #pool < 3 then                                       -- few everyday voices: the named ones help out
+    local more = {}
+    for _, v in ipairs(pool) do more[#more + 1] = v end
+    for _, v in pairs(info.n) do more[#more + 1] = v end
+    table.sort(more)
+    pool = more
+  end
+  if #pool == 0 then return nil end
+  return ("sp:%s:%d"):format(model, shift), pool[h % #pool + 1]
+end
+
 local function voiceFor(name, race, sex)
   local pick = db and db.voices[name:lower()]
+  if spokenOn() then
+    if pick and pick.take and pick.take:match("^sp:") then return pick.take, pick.variant or 0 end
+    local take, speaker = spokenVoice(name, race, sex)
+    if take then return take, speaker end
+  end
   if pick and hasTake(pick.take) then return pick.take, math.min(pick.variant or 0, CompanionVoiceVoices.variants - 1) end
   local key = (race or "human") .. (sex == 3 and "_f" or "_m")
   local takes = CompanionVoiceVoices.takes[key] or CompanionVoiceVoices.takes["human" .. (sex == 3 and "_f" or "_m")]
@@ -251,7 +316,7 @@ end
 -- a line in a chosen voice, now (Options' preview and /cvoice test)
 function CV.preview(take, variant, text)
   if not engine then return say("the client patch is missing (LivingVoices.dll 0.5 or later).") end
-  table.insert(queue, 1, { ref = refFor(take, variant), text = text, t = GetTime() })
+  table.insert(queue, 1, { take = take, variant = variant, text = text, t = GetTime() })
 end
 
 function CV.stop()
@@ -296,9 +361,14 @@ local function onUpdate(self, dt)
     end
     if db.companionsOnly then return end
   end
-  local ref = item.ref or refFor(item.take, item.variant)
   local master = tonumber(GetCVar("Sound_MasterVolume")) or 1
-  local ok, err = engine.Speak(ref, speakable(item.text, item.take), master, db.speed)
+  local ok, err
+  local model, pitch = item.take:match("^sp:([%w_]+):(%-?%d+)$")
+  if model and engine.SpeakSP then
+    ok, err = engine.SpeakSP(model, item.variant, speakable(item.text, item.take), master, db.speed, tonumber(pitch))
+  elseif not model then
+    ok, err = engine.Speak(refFor(item.take, item.variant), speakable(item.text, item.take), master, db.speed)
+  end
   if not ok then warnOnce("speak", "cannot speak: " .. tostring(err)) end
 end
 
@@ -346,6 +416,7 @@ f:SetScript("OnEvent", function(self, event, a1, a2, a3, a4, ...)
       return
     end
     engine.SetVolume(db.volume)
+    if engine.SpokenVoices then spokenModels = engine.SpokenVoices() or {} end
     self:SetScript("OnUpdate", onUpdate)
   elseif event == "FRIENDLIST_UPDATE" then
     readFriends()
@@ -407,8 +478,10 @@ SlashCmdList.COMPANIONVOICE = function(input)
   elseif cmd == "status" then
     if not engine then return say("the client patch is missing (LivingVoices.dll 0.5 or later).") end
     local st, why = engine.Status()
-    say(("%s; engine %s%s; volume %d%%; speed %.2f; %d waiting."):format(db.on and "on" or "off", st,
-        why and (" (" .. why .. ")") or "", db.volume * 100, db.speed, #queue))
+    local n = 0
+    for _ in pairs(spokenModels) do n = n + 1 end
+    say(("%s; engine %s%s; Spoken Players: %s (%d voices); volume %d%%; speed %.2f; %d waiting."):format(db.on and "on" or "off", st,
+        why and (" (" .. why .. ")") or "", spokenOn() and "on" or "off", n, db.volume * 100, db.speed, #queue))
   elseif cmd == "" or cmd == "options" or cmd == "config" then
     if CV.openOptions then CV.openOptions() end
   else

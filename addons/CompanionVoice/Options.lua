@@ -111,6 +111,8 @@ local function buildMain()
   w[#w + 1] = check(p, "Only lines the realm labels", "On a realm running the Companion Voice server module, speak only the lines its companions "
                     .. "write for speaking. Has no effect elsewhere except to silence everything.", 14, -266, "companionsOnly")
   w[#w + 1] = check(p, "Quiet while I'm in combat", "Lines that arrive during a fight are not spoken.", 14, -292, "quietInCombat")
+  w[#w + 1] = check(p, "Spoken Players voices", "Speak with sahnetee's Spoken Players voicepack when it is installed (one voice per "
+                    .. "people and sex, every NPC with a speaker of its own). Off: the Companion Voice voices.", col, -292, "spoken")
   header(p, "How it sounds", -328)
   w[#w + 1] = slider(p, "Volume", 24, -358, 0, 100, 5, "volume", "%d%%", 100, sw)
   w[#w + 1] = slider(p, "Speed", col + 10, -358, 0.7, 1.5, 0.05, "speed", "%.2f", nil, sw)

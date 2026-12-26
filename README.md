@@ -15,7 +15,14 @@ Voices add-on runs as released.
 - `addons/CompanionVoice` (Companion Voice fcbf63d):
   - say and yell are spoken, from players and from NPCs (each switchable);
   - CoA Custom races get a fitting stock voice (`RaceVoices.lua`; own choices win);
-  - AFK Realm writes `AFKDefaults.lua` from its Voices page; a new stamp applies those settings once.
+  - AFK Realm writes `AFKDefaults.lua` from its Voices page; a new stamp applies those settings once;
+  - with sahnetee's [Spoken Players](https://spokenplayers.sahnet.ee) voicepack installed (its own setup; AFK Realm's
+    Voices page can start it), lines are spoken with its voices instead: the model of the speaker's people and sex
+    (`RaceVoices.lua` maps all CoA Custom races, with a pitch step for bigger or smaller folk), a named character's
+    own speaker (Brann, Thrall, the Lich King ...), a guard's guard voice, else an everyday speaker and pitch step
+    from the name, so every NPC keeps its voice. The plugin speaks through the voicepack's SAPI voices
+    (`plugin/sp_module.h`); nothing of the voicepack is shipped here. `tools/spoken_voices.py` writes
+    `SpokenVoices.lua` from the voicepack's voice list.
 
 ## The CoA64.exe
 

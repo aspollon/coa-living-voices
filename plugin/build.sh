@@ -9,6 +9,6 @@ if [[ ! -f build/storm-w64/libStormLib.a ]]; then
 fi
 x86_64-w64-mingw32-g++ -std=c++17 -O2 -shared -fno-exceptions -fno-rtti -Wall -Wno-unused-function \
     -static -static-libgcc -static-libstdc++ \
-    -o build/LivingVoices64.dll LivingVoices.cpp build/storm-w64/libStormLib.a -lole32 -lwinmm -luser32 -lwininet
+    -o build/LivingVoices64.dll LivingVoices.cpp build/storm-w64/libStormLib.a -lole32 -luuid -lsapi -lwinmm -luser32 -lwininet -ladvapi32
 x86_64-w64-mingw32-strip build/LivingVoices64.dll
 ls -la build/LivingVoices64.dll
