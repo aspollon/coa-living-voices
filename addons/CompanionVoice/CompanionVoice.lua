@@ -170,9 +170,13 @@ local npcLooks = {}
 
 -- an NPC: as the realm named it, else its sex from a unit naming it, else from its name (it then always sounds the
 -- same); its race is unknown unless the realm said it
-local function npcInfo(name)
+local function npcInfo(name, guid)
   local look = npcLooks[name]
   if look then return raceVoice(look.race), look.sex end
+  if AFKUnitInfo and guid and guid ~= "" then                  -- CoA64: the client still knows the speaker by its GUID
+    local sex, race = AFKUnitInfo(guid)
+    if sex == 2 or sex == 3 then return raceVoice(race), sex end
+  end
   local unit = unitNamed(name)
   if unit then
     local sex = UnitSex(unit)
@@ -237,7 +241,7 @@ local function onChat(event, msg, author, guid)
   local text = clean(msg)
   if not text:find("%a") or #text > db.maxChars or skipped(text) then return end
   local race, sex
-  if npc then race, sex = npcInfo(name) else race, sex = senderInfo(name, guid) end
+  if npc then race, sex = npcInfo(name, guid) else race, sex = senderInfo(name, guid) end
   local take, variant = voiceFor(name, race, sex)
   if not take then return end
   queue[#queue + 1] = { name = name, raw = msg, take = take, variant = variant, text = text, t = GetTime(), npc = npc }
