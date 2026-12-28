@@ -20,6 +20,9 @@
 
 #define CV_RATE 24000
 #define CV_SLOTS 3                                                        // the current line + lines fading out
+#define CV_LEAD_MIN (CV_RATE * 35 / 100)                                  // audio in stock before a line starts: 0.35 s ...
+#define CV_LEAD_MAX (CV_RATE * 3)                                         // ... up to 3 s where the voices are made too slowly
+#define CV_RAMP 144                                                       // 6 ms: in and out of a pause without a click
 #define CV_MAX_STARTS 3                                                   // helper (re)starts per game session
 
 typedef struct {
@@ -28,6 +31,11 @@ typedef struct {
     ma_uint64 n, cap, pos;
     int ended;                                                            // the helper sent E (or stopped): no more audio
     unsigned id;
+    int wait;                                                             // collecting audio: silence until `need` frames are in stock
+    ma_uint64 need;
+    unsigned ramp;                                                        // frames faded in since the last pause
+    int dry;                                                              // how often the stock ran out in the middle of the line
+    DWORD t0, tLast;                                                      // when the line was asked for, when its last audio came
 } CvStream;
 
 static struct { bool used; CvStream s; ma_sound snd; } g_cv[CV_SLOTS];
@@ -39,6 +47,7 @@ static char g_cvWhy[256];
 static int g_cvStarts = 0;
 static unsigned g_cvNextId = 1;
 static float g_cvVolume = 1.0f;
+static ma_uint64 g_cvLead = CV_LEAD_MIN;                                  // the stock a new line starts with (under g_cvLock); learned below
 static HANDLE g_cvIn = NULL;                                              // our write end of the helper's stdin
 static HANDLE g_cvOut = NULL;                                             // our read end of its stdout
 static HANDLE g_cvJob = NULL;
@@ -50,10 +59,25 @@ static ma_result CvRead(ma_data_source *ds, void *out, ma_uint64 count, ma_uint6
     CvStream *s = (CvStream *)ds;
     float *o = (float *)out;
     EnterCriticalSection(&g_cvLock);
-    ma_uint64 avail = s->n - s->pos, k = avail < count ? avail : count;
-    if (k) memcpy(o, s->pcm + s->pos, (size_t)k * sizeof(float));
-    s->pos += k;
+    ma_uint64 avail = s->n - s->pos, k = 0;
     int ended = s->ended;
+    // The voices are made while they are heard. Played from the first scrap, a line whose audio came a little slower than
+    // it was spoken was chopped into bits of words with clicks between them, whatever the engine. So a line starts with a
+    // stock, and one that still runs dry pauses once and collects a bigger one, instead of stuttering on.
+    if (s->wait && (ended || avail >= s->need)) { s->wait = 0; s->ramp = 0; }
+    if (!s->wait) {
+        k = avail < count ? avail : count;
+        if (k) memcpy(o, s->pcm + s->pos, (size_t)k * sizeof(float));
+        s->pos += k;
+        for (ma_uint64 i = 0; i < k && s->ramp < CV_RAMP; i++) o[i] *= (float)++s->ramp / CV_RAMP;
+        if (!ended && avail <= count) {                                   // dry before the end
+            ma_uint64 f = k < CV_RAMP ? k : CV_RAMP;
+            for (ma_uint64 i = 0; i < f; i++) o[k - f + i] *= (float)(f - 1 - i) / f;
+            s->wait = 1; s->dry++;
+            s->need = s->need * 2 < CV_LEAD_MAX ? s->need * 2 : CV_LEAD_MAX;
+            if (g_cvLead < s->need) g_cvLead = s->need;                   // the next lines start with as much
+        }
+    }
     LeaveCriticalSection(&g_cvLock);
     if (k < count && !ended) {                                            // still generating: silence until more comes
         memset(o + k, 0, (size_t)(count - k) * sizeof(float));
@@ -91,6 +115,7 @@ static void CvAppend(CvStream *s, const short *v, ma_uint64 k)            // und
     }
     for (ma_uint64 i = 0; i < k; i++) s->pcm[s->n + i] = v[i] / 32768.0f;
     s->n += k;
+    s->tLast = GetTickCount();
 }
 
 // ---------------------------------------------------------------- the helper process
@@ -211,10 +236,19 @@ static void CvFree(int i)                                                 // mai
     ma_sound_uninit(&g_cv[i].snd);
     ma_data_source_uninit(&g_cv[i].s);
     EnterCriticalSection(&g_cvLock);
-    float *p = g_cv[i].s.pcm;
+    CvStream *s = &g_cv[i].s;
+    float *p = s->pcm;
+    double made = (double)s->n / CV_RATE, took = (s->tLast - s->t0) / 1000.0;
+    unsigned id = s->id;
+    int dry = s->dry;
+    if (s->n && !dry && s->pos >= s->n)                                   // a line without a pause: a little less next time
+        g_cvLead = g_cvLead * 9 / 10 > CV_LEAD_MIN ? g_cvLead * 9 / 10 : CV_LEAD_MIN;
+    double lead = (double)g_cvLead / CV_RATE;
     g_cv[i].s.pcm = NULL; g_cv[i].used = false;
     LeaveCriticalSection(&g_cvLock);
     free(p);
+    if (dry) logf("companion voice: line %u paused %d time(s): %.1f s of speech took %.1f s to make; lines now start with %.1f s in stock",
+                  id, dry, made, took, lead);
 }
 
 static void CvReap()
@@ -252,6 +286,11 @@ static int CvOpenSlot(const char **err)
     dc.vtable = &g_cvVtable;
     if (ma_data_source_init(&dc, s) != MA_SUCCESS) { *err = "cannot set up the voice stream"; return -1; }
     s->id = g_cvNextId++;
+    s->wait = 1;
+    s->t0 = s->tLast = GetTickCount();
+    EnterCriticalSection(&g_cvLock);
+    s->need = g_cvLead;
+    LeaveCriticalSection(&g_cvLock);
     if (ma_sound_init_from_data_source(&g_engine, s, MA_SOUND_FLAG_NO_SPATIALIZATION, NULL, &g_cv[slot].snd) != MA_SUCCESS) {
         ma_data_source_uninit(s); *err = "cannot play the voice stream"; return -1;
     }
