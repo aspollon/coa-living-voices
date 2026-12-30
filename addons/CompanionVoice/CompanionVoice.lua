@@ -187,22 +187,37 @@ local function seenNpc(unit)
   if (sex == 2 or sex == 3) and race then db.npcSeen[name] = race .. ":" .. sex end
 end
 
-local function npcInfo(name, guid)
-  local look = npcLooks[name]
-  if look then return raceVoice(look.race), look.sex end
-  local seen = db.npcSeen[name]
-  local seenRace, seenSex = seen and seen:match("^(.-):(%d)$")
+-- What the client sees of this very creature goes first: the realm only knows the kind of creature, and one kind may
+-- have men and women among its looks. Then the one of that name seen before, then the realm's word.
+local function npcInfo(name, guid, look)
+  local race, sex
+  local function add(r, s)
+    race = race or (r ~= "" and r) or nil
+    if not sex and (s == 2 or s == 3) then sex = s end
+  end
   if AFKUnitInfo and guid and guid ~= "" then                  -- CoA64: the client still knows the speaker by its GUID
-    local sex, race = AFKUnitInfo(guid)
-    if sex == 2 or sex == 3 then return raceVoice(race or seenRace), sex end
+    local s, r = AFKUnitInfo(guid)
+    add(r, s)
+    if r and (s == 2 or s == 3) then db.npcSeen[name] = r .. ":" .. s end
   end
-  if seenRace then return raceVoice(seenRace), tonumber(seenSex) end
-  local unit = unitNamed(name)
-  if unit then
-    local sex = UnitSex(unit)
-    if sex == 2 or sex == 3 then return nil, sex end
-  end
-  return nil, fnv(name:lower()) % 3 == 0 and 3 or 2
+  local seen = db.npcSeen[name]
+  if seen then add(seen:match("^(.-):%d$"), tonumber(seen:match("(%d)$"))) end
+  look = look or npcLooks[name]
+  if look then add(look.race, look.sex) end
+  local unit = not sex and unitNamed(name)
+  if unit then add(nil, UnitSex(unit)) end
+  return raceVoice(race), sex or (fnv(name:lower()) % 3 == 0 and 3 or 2)
+end
+-- for the add-ons that let an NPC speak: (name, guid | nil, { race, sex } from the realm | nil) -> people, sex
+function CV.npcInfo(name, guid, look) return npcInfo(name, guid, look) end
+
+-- the last voices given, kept with the settings: who, where from, taken for what, in which voice
+function CV.heard(from, name, guid, race, sex, take, variant)
+  local h = db.heard or {}
+  db.heard = h
+  h[#h + 1] = ("%s|%s|%s|%s|%s|%s|%s|%s"):format(date("%d.%m. %H:%M:%S"), from, tostring(name), tostring(guid), tostring(race),
+    tostring(sex), tostring(take), tostring(variant))
+  while #h > 80 do table.remove(h, 1) end
 end
 
 local function hasTake(take)
@@ -321,6 +336,7 @@ local function onChat(event, msg, author, guid)
   local race, sex
   if npc then race, sex = npcInfo(name, guid) else race, sex = senderInfo(name, guid) end
   local take, variant = voiceFor(name, race, sex)
+  CV.heard(channel, name, guid, race, sex, take, variant)
   if not take then return end
   queue[#queue + 1] = { name = name, raw = msg, take = take, variant = variant, text = text, t = GetTime(), npc = npc }
   while #queue > MAX_QUEUE do table.remove(queue, 1) end
@@ -496,6 +512,12 @@ SlashCmdList.COMPANIONVOICE = function(input)
     local take, variant = voiceFor(UnitName("player"), raceVoice(race), UnitSex("player"))
     CV.preview(take, variant, "Right, that's the last of them. Shall we move on?")
     say("your own voice, if you were a companion: " .. (CV.takeLabel and CV.takeLabel(take) or take) .. ", variant " .. (variant + 1) .. ".")
+  elseif cmd == "who" then                                -- the last eight, to see why somebody sounds as they do
+    local h = db.heard or {}
+    for i = math.max(1, #h - 7), #h do
+      local t, from, name, _, race, sex, take, variant = strsplit("|", h[i])
+      say(("%s %s (%s): %s, %s -> %s, speaker %s"):format(t, name, from, race, sex == "3" and "female" or sex == "2" and "male" or "?", take, variant))
+    end
   elseif cmd == "status" then
     if not engine then return say("the client patch is missing (LivingVoices.dll 0.5 or later).") end
     local st, why = engine.Status()
@@ -506,6 +528,6 @@ SlashCmdList.COMPANIONVOICE = function(input)
   elseif cmd == "" or cmd == "options" or cmd == "config" then
     if CV.openOptions then CV.openOptions() end
   else
-    say("/cvoice (options) | on | off | volume 0-100 | speed 0.7-1.5 | mute <name> | unmute <name> | stop | test | status")
+    say("/cvoice (options) | on | off | volume 0-100 | speed 0.7-1.5 | mute <name> | unmute <name> | stop | test | who | status")
   end
 end
