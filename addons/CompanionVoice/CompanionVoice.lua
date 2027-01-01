@@ -187,6 +187,17 @@ local function seenNpc(unit)
   if (sex == 2 or sex == 3) and race then db.npcSeen[name] = race .. ":" .. sex end
 end
 
+-- a creature with no people of its own in the client's tables: its kind's name often says it ("Mosshide Gnoll")
+local PEOPLES = { gnoll = "Gnoll", ogre = "Ogre", kobold = "Kobold", murloc = "Murloc", troll = "Troll", trogg = "Troglodyte",
+  naga = "Naga", satyr = "Satyr", centaur = "Centaur", quilboar = "Quillboar", quillboar = "Quillboar", furbolg = "Furbolg",
+  harpy = "Harpy", dwarf = "Dwarf", gnome = "Gnome", goblin = "Goblin", orc = "Orc", tauren = "Tauren", draenei = "Draenei",
+  worgen = "Worgen", skeleton = "Skeleton", skeletal = "Skeleton", ghoul = "Skeleton", zombie = "Skeleton", nerubian = "Nerubian",
+  ethereal = "Ethereal", arakkoa = "Arakkoa", tuskarr = "Tuskarr", vrykul = "Vrykul", dragonmaw = "Orc", frostmane = "Troll",
+  rockjaw = "Troglodyte", stonesplinter = "Troglodyte", mosshide = "Gnoll", bluegill = "Murloc" }
+local function peopleInName(name)
+  for w in name:lower():gmatch("%a+") do if PEOPLES[w] then return PEOPLES[w] end end
+end
+
 -- What the client sees of this very creature goes first: the realm only knows the kind of creature, and one kind may
 -- have men and women among its looks. Then the one of that name seen before, then the realm's word.
 local function npcInfo(name, guid, look)
@@ -206,7 +217,7 @@ local function npcInfo(name, guid, look)
   if look then add(look.race, look.sex) end
   local unit = not sex and unitNamed(name)
   if unit then add(nil, UnitSex(unit)) end
-  return raceVoice(race), sex or (fnv(name:lower()) % 3 == 0 and 3 or 2)
+  return raceVoice(race or peopleInName(name)), sex or (fnv(name:lower()) % 3 == 0 and 3 or 2)
 end
 -- for the add-ons that let an NPC speak: (name, guid | nil, { race, sex } from the realm | nil) -> people, sex
 function CV.npcInfo(name, guid, look) return npcInfo(name, guid, look) end
